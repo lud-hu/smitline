@@ -45,6 +45,15 @@ class ConfigTests(unittest.TestCase):
         self.assertIn('[my-user]\ntype=user', files['ari.conf'])
         self.assertIn('read_only=no', files['ari.conf'])
 
+    def test_caller_id_is_optional_and_asserted(self):
+        pjsip = config.render(self.env())['pjsip.conf']
+        self.assertNotIn('callerid=', pjsip)
+        self.assertIn('send_pai=no', pjsip)
+        pjsip = config.render(self.env(FRITZBOX_CALLER_ID='+4930123456'))['pjsip.conf']
+        self.assertIn('callerid=<+4930123456>', pjsip)
+        self.assertIn('send_pai=yes', pjsip)
+        self.assertIn('from_user=test-phone', pjsip)
+
     def test_missing_and_injected_values_are_rejected_without_leaks(self):
         cases = [('FRITZBOX_SIP_PASSWORD', ''),
                  ('FRITZBOX_HOST', 'fritz.box\n[evil]'),
@@ -61,6 +70,9 @@ class ConfigTests(unittest.TestCase):
                  ('SMITLINE_ASTERISK_ARI_PASSWORD', 'short'),
                  ('SMITLINE_ASTERISK_ENDPOINT', '../../evil'),
                  ('SMITLINE_ASTERISK_ENDPOINT', 'incompatible.endpoint'),
+                 ('FRITZBOX_CALLER_ID', '030 123456'),
+                 ('FRITZBOX_CALLER_ID', '+49301\n[evil]'),
+                 ('FRITZBOX_CALLER_ID', '"Evil" <123>'),
                  ('FRITZBOX_SIP_BIND_PORT', '0'),
                  ('FRITZBOX_ARI_PORT', '65536')]
         for name, value in cases:
