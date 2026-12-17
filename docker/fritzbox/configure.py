@@ -49,14 +49,6 @@ def _port(env, name, default):
     return value
 
 
-def _caller_id(env):
-    """Optional FRITZBOX_CALLER_ID: one of the router's own numbers, digits with optional +."""
-    value = (env.get('FRITZBOX_CALLER_ID') or '').strip()
-    if value and not re.fullmatch(r'\+?[0-9]{3,20}', value):
-        raise ValueError('FRITZBOX_CALLER_ID must be a phone number: digits with an optional leading +')
-    return value
-
-
 def render(env):
     """Return config text after validating every input, with no side effects."""
     host = env.get('FRITZBOX_HOST') or 'fritz.box'
@@ -78,10 +70,6 @@ def render(env):
     sip_port = _port(env, 'FRITZBOX_SIP_PORT', 5060)
     bind_port = _port(env, 'FRITZBOX_SIP_BIND_PORT', 5067)
     ari_port = _port(env, 'FRITZBOX_ARI_PORT', 8088)
-    caller_id = _caller_id(env)
-    # from_user keeps the From URI on the IP-phone username (the FRITZ!Box authenticates it);
-    # the requested number travels as caller ID and P-Asserted-Identity instead.
-    identity = (f'callerid=<{caller_id}>\nsend_pai=yes' if caller_id else 'send_pai=no')
     return {
         'pjsip.conf': f'''[global]
 type=global
@@ -118,7 +106,7 @@ rewrite_contact=yes
 rtp_symmetric=yes
 dtmf_mode=rfc4733
 trust_id_inbound=no
-{identity}
+send_pai=no
 send_rpid=no
 
 [fritzbox-registration]
