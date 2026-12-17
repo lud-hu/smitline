@@ -70,10 +70,19 @@ class StackTests(unittest.TestCase):
                             for c in proxy['configs']))
         self.assertEqual(config['configs']['caddyfile']['content'],
                          ':8096 {\n'
-                         '  reverse_proxy 127.0.0.1:8095 {\n'
-                         '    header_up Host 127.0.0.1:8095\n'
-                         '    header_up Origin http://127.0.0.1:8095\n'
-                         '    flush_interval -1\n'
+                         '  handle /mcp {\n'
+                         '    reverse_proxy 127.0.0.1:8095 {\n'
+                         '      header_up Host 127.0.0.1:8095\n'
+                         '      header_up -Origin\n'
+                         '      flush_interval -1\n'
+                         '    }\n'
+                         '  }\n'
+                         '  handle {\n'
+                         '    reverse_proxy 127.0.0.1:8095 {\n'
+                         '      header_up Host 127.0.0.1:8095\n'
+                         '      header_up Origin http://127.0.0.1:8095\n'
+                         '      flush_interval -1\n'
+                         '    }\n'
                          '  }\n'
                          '}\n')
 
