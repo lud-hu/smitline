@@ -29,6 +29,7 @@ export const SETTING_KEYS = Object.freeze([
   'SMITLINE_ALLOW_PREMIUM_NUMBERS', 'SMITLINE_MEETING_CAMERA_STYLE', 'SMITLINE_MEETING_CAMERA_PACK',
   'SMITLINE_LISTEN', 'SMITLINE_VOICE_MODEL',
   'SMITLINE_ASTERISK_ARI_URL', 'SMITLINE_ASTERISK_ARI_USERNAME', 'SMITLINE_ASTERISK_ENDPOINT',
+  'SMITLINE_ASTERISK_CALLER_ID',
 ]);
 export const PHONE_AUDIO_MODES = Object.freeze(['relay', 'sip', 'sip-webhook']);
 /** GPT-Live models, the default first (meeting-runtime/voice_core.py LIVE_MODELS). */
@@ -208,6 +209,9 @@ export function validateSetting(key, value, { env = process.env } = {}) {
   }
   if (key === 'SMITLINE_ASTERISK_ENDPOINT' && !/^[A-Za-z0-9_-]+$/.test(text)) {
     throw new Error('SMITLINE_ASTERISK_ENDPOINT must contain only letters, digits, _ or -');
+  }
+  if (key === 'SMITLINE_ASTERISK_CALLER_ID' && text && !/^\+?[A-Za-z0-9_.-]{1,64}$/.test(text)) {
+    throw new Error('SMITLINE_ASTERISK_CALLER_ID must be a number or SIP user (letters, digits, +, _, . or -)');
   }
   if (key === 'SMITLINE_CALLING_HOURS' && text !== 'off') {
     const match = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(text);

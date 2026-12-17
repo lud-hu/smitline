@@ -175,6 +175,15 @@ class AsteriskTests(unittest.IsolatedAsyncioTestCase):
         bridge = next(q for m, p, q in self.ari.requests if p == '/ari/bridges' and m == 'POST')
         self.assertIn('proxy_media', bridge['type'])
 
+    async def test_configured_caller_id_is_sent_with_originate(self):
+        self.env['SMITLINE_ASTERISK_CALLER_ID'] = 'fritz-phone'
+        record = await self.dial()
+        await until(lambda: any(p == '/ari/channels' for _, p, _ in self.ari.requests))
+        originate = next(q for m, p, q in self.ari.requests if p == '/ari/channels' and m == 'POST')
+        self.assertEqual(originate['callerId'], '<fritz-phone>')
+        await self.ari.destroy()
+        await self.done(record)
+
     async def test_up_is_not_answer_and_busy_never_starts_voice(self):
         self.ari.answer = False
         record = await self.dial()
@@ -508,7 +517,9 @@ class AsteriskTests(unittest.IsolatedAsyncioTestCase):
         for key, value in [('SMITLINE_ASTERISK_ARI_URL', 'http://[bad/ari'),
                            ('SMITLINE_ASTERISK_ARI_URL', 'http://127.0.0.1:bad/ari'),
                            ('SMITLINE_ASTERISK_ARI_USERNAME', 'user:password'),
-                           ('SMITLINE_ASTERISK_ENDPOINT', 'asterisk/other')]:
+                           ('SMITLINE_ASTERISK_ENDPOINT', 'asterisk/other'),
+                           ('SMITLINE_ASTERISK_CALLER_ID', '"Evil" <123>'),
+                           ('SMITLINE_ASTERISK_CALLER_ID', '123\r\nX-Evil: 1')]:
             with mock.patch.dict(self.env, {key: value}):
                 with self.assertRaises(CallError):
                     await self.dial()

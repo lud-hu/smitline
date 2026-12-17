@@ -47,7 +47,14 @@ def configuration(env):
         raise CallRefused('asterisk_configuration', 'Set a valid ARI username, '
                           'SMITLINE_ASTERISK_ARI_PASSWORD and a valid '
                           'SMITLINE_ASTERISK_ENDPOINT (letters, digits, _ or -).', status=503)
-    return url.rstrip('/'), aiohttp.BasicAuth(username, password), endpoint
+    # Optional caller ID for the originated channel. Without one, PJSIP treats the identity as
+    # unavailable and sends From: "Anonymous" (even with from_user), which a FRITZ!Box turns
+    # into a suppressed number. The PBX/provider still decides what the callee finally sees.
+    caller_id = (env.get('SMITLINE_ASTERISK_CALLER_ID') or '').strip()
+    if caller_id and not re.fullmatch(r'\+?[A-Za-z0-9_.-]{1,64}', caller_id):
+        raise CallRefused('asterisk_configuration', 'SMITLINE_ASTERISK_CALLER_ID must be a '
+                          'number or SIP user (letters, digits, +, _, . or -).', status=503)
+    return url.rstrip('/'), aiohttp.BasicAuth(username, password), endpoint, caller_id
 
 
 class ARICall:
@@ -347,7 +354,7 @@ class AsteriskLine(PhoneLine):
         return None  # No automatic network probes (and no tunnel).
 
     async def start(self, ctx):
-        url, auth, endpoint = self._validate(ctx.owner, ctx.brief)
+        url, auth, endpoint, caller_id = self._validate(ctx.owner, ctx.brief)
         if self.sessions:
             return await ctx.refuse(CallRefused('line_busy', 'The Asterisk line is busy.', status=409))
         check = getattr(ctx, 'do_not_call_refusal', None)
@@ -370,8 +377,10 @@ class AsteriskLine(PhoneLine):
                     session.call_sid = ari.phone_id
                     ctx.link(provider='asterisk', providerCallSid=ari.phone_id)
                     ari.phone_created = True  # even a lost response must be rolled back
+                    identity = {'callerId': f'<{caller_id}>'} if caller_id else {}
                     await ari.request('POST', '/channels', endpoint=f'PJSIP/{ctx.brief.to}@{endpoint}',
-                                      app=ari.app, channelId=ari.phone_id, timeout=RING_SECONDS)
+                                      app=ari.app, channelId=ari.phone_id, timeout=RING_SECONDS,
+                                      **identity)
                     if not await ari.wait_for_answer(self.connect_timeout):
                         return
                     ari.media_created = True

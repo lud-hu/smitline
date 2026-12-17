@@ -58,6 +58,9 @@ services:
       SMITLINE_ASTERISK_ARI_USERNAME: ${SMITLINE_ASTERISK_ARI_USERNAME:-smitline}
       SMITLINE_ASTERISK_ARI_PASSWORD: ${SMITLINE_ASTERISK_ARI_PASSWORD:?Set a unique local ARI password of at least 16 characters}
       SMITLINE_ASTERISK_ENDPOINT: ${SMITLINE_ASTERISK_ENDPOINT:-fritzbox}
+      # Without a caller ID Asterisk sends From: "Anonymous" and the FRITZ!Box suppresses the
+      # number. The router still presents the IP phone's configured outgoing number.
+      SMITLINE_ASTERISK_CALLER_ID: ${FRITZBOX_SIP_USERNAME:?Set the dedicated FRITZBox IP-phone username}
       # Local owner and loopback only; do not enable daemon server mode to expose UI.
       SMITLINE_SERVER_MODE: "0"
       SMITLINE_REQUIRE_OWNER: "0"

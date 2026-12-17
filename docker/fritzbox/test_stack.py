@@ -49,6 +49,7 @@ class StackTests(unittest.TestCase):
                          asterisk['environment']['SMITLINE_ASTERISK_ARI_PASSWORD'])
         self.assertEqual(smitline['environment']['SMITLINE_ASTERISK_ENDPOINT'],
                          asterisk['environment']['SMITLINE_ASTERISK_ENDPOINT'])
+        self.assertEqual(smitline['environment']['SMITLINE_ASTERISK_CALLER_ID'], 'fixture-phone')
         self.assertEqual(smitline['environment']['SMITLINE_SERVER_MODE'], '0')
         self.assertEqual(smitline['environment']['SMITLINE_ACCEPT_INBOUND'], '0')
         self.assertEqual(smitline['environment']['SMITLINE_REQUIRE_OWNER'], '0')

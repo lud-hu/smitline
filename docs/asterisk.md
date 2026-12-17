@@ -28,7 +28,10 @@ is provided, with Linux/Coolify instructions and the FRITZ!Box configuration pro
   PJSIP, and `ulaw`. The supplied optional image pins Asterisk 22.12.0.
 - Configure a PJSIP endpoint and outbound registration/authentication for your
   provider. The endpoint must accept internationally formatted destinations.
-  Smitline originates `PJSIP/<number>@<endpoint>` and does not override caller ID.
+  Smitline originates `PJSIP/<number>@<endpoint>`. Set `SMITLINE_ASTERISK_CALLER_ID`
+  (a number or SIP user) so the call is not sent as `From: "Anonymous"`; PJSIP anonymizes
+  calls without a caller ID even when `from_user` is set. Your provider/PBX decides
+  which number the callee finally sees.
 - Keep `direct_media=no` on the provider endpoint. Asterisk can transcode its
   negotiated codec to the adapter's G.711 mu-law, 8 kHz, 160-byte/20ms frames.
 - Enable a read/write ARI user and the HTTP/media WebSocket service **only on

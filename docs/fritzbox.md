@@ -132,6 +132,9 @@ SMITLINE_ASTERISK_ARI_URL=http://127.0.0.1:8088/ari
 SMITLINE_ASTERISK_ARI_USERNAME=smitline
 SMITLINE_ASTERISK_ARI_PASSWORD=the-same-local-ari-password-as-above
 SMITLINE_ASTERISK_ENDPOINT=fritzbox
+# The IP phone's username. Without it Asterisk sends "Anonymous" and the
+# FRITZ!Box suppresses your number; the router presents the phone's outgoing number.
+SMITLINE_ASTERISK_CALLER_ID=your-dedicated-ip-phone-username
 ```
 
 Restart the daemon after selecting a different backend. Do not put FRITZ!Box SIP
