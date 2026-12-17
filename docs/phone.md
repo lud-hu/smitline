@@ -2,6 +2,8 @@
 
 Smitline places phone calls through your SignalWire or Twilio account and talks with GPT-Live (`gpt-live-1.1`). Start a call with a brief through `/v1/calls` (see [calls](calls.md)); the result comes back when the call ends.
 
+For an existing home landline, the opt-in [FRITZ!Box adapter](fritzbox.md) uses a local Asterisk SIP gateway instead. It needs no cloud phone-provider account or public tunnel. The cloud-provider setup and sequences below are unchanged; see that guide for the local backend's requirements, limitations, and supervised hardware test checklist.
+
 ## How a call runs
 
 ```mermaid
