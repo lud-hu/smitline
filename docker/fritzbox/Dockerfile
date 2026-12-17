@@ -24,7 +24,12 @@ RUN curl --fail --location --retry 3 \
     && make install DESTDIR=/install \
     && test -f /install/usr/lib/asterisk/modules/chan_websocket.so \
     && test -f /install/usr/lib/asterisk/modules/chan_pjsip.so \
-    && test -f /install/usr/lib/asterisk/modules/res_ari_channels.so
+    && test -f /install/usr/lib/asterisk/modules/res_ari_channels.so \
+    && if [ -d /install/var/run ] && [ ! -L /install/var/run ]; then \
+         mkdir -p /install/run \
+         && cp -a /install/var/run/. /install/run/ \
+         && rm -rf /install/var/run; \
+       fi
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
