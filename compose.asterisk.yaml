@@ -93,6 +93,31 @@ services:
     restart: unless-stopped
     stop_grace_period: 35s
 
+  # Unauthenticated HTTP access on every host interface at port 8096.
+  # Restrict access with the host/network firewall; ARI remains loopback-only.
+  # This Caddyfile targets the default SMITLINE_CONTROL_PORT=8095.
+  console-proxy:
+    image: caddy:2.8
+    network_mode: host
+    depends_on:
+      smitline:
+        condition: service_healthy
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    restart: unless-stopped
+
+configs:
+  caddyfile:
+    content: |
+      :8096 {
+        reverse_proxy 127.0.0.1:8095 {
+          header_up Host 127.0.0.1:8095
+          header_up Origin http://127.0.0.1:8095
+          flush_interval -1
+        }
+      }
+
 volumes:
   data:
     name: ${SMITLINE_VOLUME:-smitline-asterisk-data}

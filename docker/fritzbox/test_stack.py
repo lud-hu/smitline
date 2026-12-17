@@ -35,7 +35,7 @@ class StackTests(unittest.TestCase):
 
     def test_stack_is_local_private_and_separates_credentials(self):
         config = self.config()
-        self.assertEqual(set(config['services']), {'smitline', 'asterisk'})
+        self.assertEqual(set(config['services']), {'smitline', 'asterisk', 'console-proxy'})
         smitline, asterisk = (config['services'][name] for name in ('smitline', 'asterisk'))
         self.assertEqual(smitline['network_mode'], 'host')
         self.assertEqual(asterisk['network_mode'], 'host')
@@ -57,6 +57,25 @@ class StackTests(unittest.TestCase):
         self.assertEqual(smitline['depends_on']['asterisk']['condition'], 'service_healthy')
         self.assertEqual(asterisk['user'], '10001:10001')
         self.assertTrue(asterisk['read_only'])
+
+    def test_console_proxy_uses_requested_caddyfile_without_credentials(self):
+        config = self.config()
+        proxy = config['services']['console-proxy']
+        self.assertEqual(proxy['image'], 'caddy:2.8')
+        self.assertEqual(proxy['network_mode'], 'host')
+        self.assertEqual(proxy['depends_on']['smitline']['condition'], 'service_healthy')
+        self.assertEqual(proxy['restart'], 'unless-stopped')
+        self.assertFalse(proxy.get('environment'))
+        self.assertTrue(any(c['source'] == 'caddyfile' and c['target'] == '/etc/caddy/Caddyfile'
+                            for c in proxy['configs']))
+        self.assertEqual(config['configs']['caddyfile']['content'],
+                         ':8096 {\n'
+                         '  reverse_proxy 127.0.0.1:8095 {\n'
+                         '    header_up Host 127.0.0.1:8095\n'
+                         '    header_up Origin http://127.0.0.1:8095\n'
+                         '    flush_interval -1\n'
+                         '  }\n'
+                         '}\n')
 
     def test_missing_credentials_fail_before_a_stack_can_start(self):
         for name in ('OPENAI_API_KEY', 'SMITLINE_OWNER_NAME', 'SMITLINE_ASTERISK_ARI_PASSWORD',
