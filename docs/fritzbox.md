@@ -31,8 +31,8 @@ ChatGPT Plus does not pay for GPT-Live: OpenAI API access/billing is separate.
 - A telephony-capable FRITZ!Box that allows a LAN/WLAN IP telephone to register.
 - A Linux host in the same trusted LAN, with Docker Compose for the optional
   sidecar, or an already configured Asterisk **22.8.0 or later** with JSON
-  `chan_websocket`, ARI, PJSIP and G.711 codecs. The supplied image pins 22.12.0
-  and checks its source archive's SHA-256.
+  `chan_websocket`, ARI, PJSIP and G.711 codecs. The supplied image builds on the
+  prebuilt community image `andrius/asterisk:22.12.0-alpine`, pinned by digest.
 - The Smitline daemon on that **same host/network namespace**. `127.0.0.1` in a
   normal bridged Docker container is not the host. For initial testing, run the
   daemon from this checkout on the host. A daemon container needs host networking
