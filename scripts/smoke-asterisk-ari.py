@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise real ARI/chan_websocket locally, without SIP, OpenAI, or a phone call.
 
-For the disposable sidecar in .github/workflows/fritzbox.yml only. This creates
+For the disposable sidecar in docker/fritzbox/ci.example.yml only. This creates
 and bridges two WebSocket channels, checks audio in both directions and actual
 playout acknowledgements, then checks all created resources have been removed.
 """
@@ -15,14 +15,14 @@ import aiohttp
 
 
 async def smoke():
-    origin = os.environ.get('SMITLINE_FRITZBOX_ARI_URL', 'http://127.0.0.1:8088/ari').rstrip('/')
+    origin = os.environ.get('SMITLINE_ASTERISK_ARI_URL', 'http://127.0.0.1:8088/ari').rstrip('/')
     parsed = urlsplit(origin)
     if parsed.hostname not in ('localhost', '127.0.0.1', '::1'):
         raise ValueError('This disposable smoke test only runs against loopback')
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError('Credentials must not be embedded in the ARI URL')
-    password = os.environ['SMITLINE_FRITZBOX_ARI_PASSWORD']
-    auth = aiohttp.BasicAuth(os.environ.get('SMITLINE_FRITZBOX_ARI_USERNAME', 'smitline'), password)
+    password = os.environ['SMITLINE_ASTERISK_ARI_PASSWORD']
+    auth = aiohttp.BasicAuth(os.environ.get('SMITLINE_ASTERISK_ARI_USERNAME', 'smitline'), password)
     app = 'smitline-smoke-' + uuid.uuid4().hex
     bridge = app + '-bridge'
     channels = [app + '-a', app + '-b']

@@ -1,0 +1,98 @@
+# Single local Linux stack, also usable as a Coolify Git-repository Compose resource.
+# Build FROM THIS FORK/BRANCH: the published upstream image has no Asterisk adapter.
+# This convenience stack uses the FRITZ!Box PJSIP profile; the runtime backend is generic.
+# No deployment happens until you explicitly run/import this file with your credentials.
+name: smitline-asterisk
+services:
+  asterisk:
+    build:
+      context: .
+      dockerfile: docker/fritzbox/Dockerfile
+    image: smitline-asterisk:local
+    network_mode: host
+    environment:
+      FRITZBOX_HOST: ${FRITZBOX_HOST:-fritz.box}
+      FRITZBOX_SIP_PORT: ${FRITZBOX_SIP_PORT:-5060}
+      FRITZBOX_SIP_BIND_PORT: ${FRITZBOX_SIP_BIND_PORT:-5067}
+      FRITZBOX_ARI_PORT: ${FRITZBOX_ARI_PORT:-8088}
+      FRITZBOX_SIP_USERNAME: ${FRITZBOX_SIP_USERNAME:?Set the dedicated FRITZBox IP-phone username}
+      FRITZBOX_SIP_PASSWORD: ${FRITZBOX_SIP_PASSWORD:?Set the dedicated FRITZBox IP-phone password}
+      SMITLINE_ASTERISK_ARI_USERNAME: ${SMITLINE_ASTERISK_ARI_USERNAME:-smitline}
+      SMITLINE_ASTERISK_ARI_PASSWORD: ${SMITLINE_ASTERISK_ARI_PASSWORD:?Set a unique local ARI password of at least 16 characters}
+      SMITLINE_ASTERISK_ENDPOINT: ${SMITLINE_ASTERISK_ENDPOINT:-fritzbox}
+    read_only: true
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /run/asterisk:uid=10001,gid=10001,mode=0700
+      - /tmp:uid=10001,gid=10001,mode=0700
+    healthcheck:
+      test: ["CMD", "asterisk", "-C", "/run/asterisk/config/asterisk.conf", "-rx", "core show uptime"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+
+  smitline:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        MEETING_IMAGE: ${SMITLINE_MEETING_IMAGE:-ghcr.io/kaelorlabs/smitline-meeting:0.3.20}
+    image: smitline-asterisk-app:local
+    network_mode: host
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set an OpenAI project API key with voice-model access}
+      SMITLINE_OWNER_NAME: ${SMITLINE_OWNER_NAME:?Set the name used in the AI disclosure}
+      SMITLINE_PHONE_PROVIDER: asterisk
+      SMITLINE_ASTERISK_ARI_URL: http://127.0.0.1:${FRITZBOX_ARI_PORT:-8088}/ari
+      SMITLINE_ASTERISK_ARI_USERNAME: ${SMITLINE_ASTERISK_ARI_USERNAME:-smitline}
+      SMITLINE_ASTERISK_ARI_PASSWORD: ${SMITLINE_ASTERISK_ARI_PASSWORD:?Set a unique local ARI password of at least 16 characters}
+      SMITLINE_ASTERISK_ENDPOINT: ${SMITLINE_ASTERISK_ENDPOINT:-fritzbox}
+      # Local owner and loopback only; do not enable daemon server mode to expose UI.
+      SMITLINE_SERVER_MODE: "0"
+      SMITLINE_REQUIRE_OWNER: "0"
+      SMITLINE_ACCEPT_INBOUND: "0"
+      SMITLINE_DAEMON_HOST: 127.0.0.1
+      SMITLINE_DAEMON_PORT: ${SMITLINE_DAEMON_PORT:-8765}
+      SMITLINE_CONTROL_PORT: ${SMITLINE_CONTROL_PORT:-8095}
+      SMITLINE_VOLUME: ${SMITLINE_VOLUME:-smitline-asterisk-data}
+      SMITLINE_MEETING_IMAGE: ${SMITLINE_MEETING_IMAGE:-ghcr.io/kaelorlabs/smitline-meeting:0.3.20}
+      SMITLINE_VOICE: ${SMITLINE_VOICE:-marin}
+      SMITLINE_VOICE_MODEL: ${SMITLINE_VOICE_MODEL:-gpt-live-1.1}
+      SMITLINE_ALLOWED_CALLING_CODES: ${SMITLINE_ALLOWED_CALLING_CODES:-}
+      SMITLINE_CALLING_HOURS: ${SMITLINE_CALLING_HOURS:-08:00-21:00}
+      SMITLINE_MAX_CALLS_PER_NUMBER: ${SMITLINE_MAX_CALLS_PER_NUMBER:-5}
+      SMITLINE_MAX_CALLS_PER_HOUR: ${SMITLINE_MAX_CALLS_PER_HOUR:-20}
+      SMITLINE_ALLOW_PREMIUM_NUMBERS: "0"
+      SMITLINE_PHONE_PRICE_PER_MINUTE: ${SMITLINE_PHONE_PRICE_PER_MINUTE:-}
+    volumes:
+      - data:/data
+      # OPTIONAL: needed only for browser meetings, grants control of the Docker host.
+      # Enable deliberately after reading docs/asterisk-compose.md; not needed for calls.
+      # - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os,socket,urllib.request; socket.create_connection(('127.0.0.1',int(os.getenv('SMITLINE_DAEMON_PORT','8765'))),timeout=2).close(); urllib.request.urlopen('http://127.0.0.1:'+os.getenv('SMITLINE_CONTROL_PORT','8095')+'/calls',timeout=2).close()"
+      interval: 15s
+      timeout: 6s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    stop_grace_period: 35s
+
+volumes:
+  data:
+    name: ${SMITLINE_VOLUME:-smitline-asterisk-data}

@@ -20,7 +20,7 @@ class ConfigTests(unittest.TestCase):
             'FRITZBOX_HOST': '192.0.2.1',
             'FRITZBOX_SIP_USERNAME': 'test-phone',
             'FRITZBOX_SIP_PASSWORD': 'test-sip-password',
-            'SMITLINE_FRITZBOX_ARI_PASSWORD': 'test-ari-password-for-fixture',
+            'SMITLINE_ASTERISK_ARI_PASSWORD': 'test-ari-password-for-fixture',
             **overrides,
         }
 
@@ -39,8 +39,8 @@ class ConfigTests(unittest.TestCase):
         self.assertIn('control_message_format=json', files['chan_websocket.conf'])
 
     def test_endpoint_and_ari_settings_match_daemon_contract(self):
-        files = config.render(self.env(SMITLINE_FRITZBOX_ENDPOINT='my-fritz',
-                                      SMITLINE_FRITZBOX_ARI_USERNAME='my-user'))
+        files = config.render(self.env(SMITLINE_ASTERISK_ENDPOINT='my-fritz',
+                                      SMITLINE_ASTERISK_ARI_USERNAME='my-user'))
         self.assertIn('[my-fritz]\ntype=endpoint', files['pjsip.conf'])
         self.assertIn('[my-user]\ntype=user', files['ari.conf'])
         self.assertIn('read_only=no', files['ari.conf'])
@@ -54,12 +54,13 @@ class ConfigTests(unittest.TestCase):
                  ('FRITZBOX_SIP_PASSWORD', 'secret\n[evil]'),
                  ('FRITZBOX_SIP_PASSWORD', 'secret;comment'),
                  ('FRITZBOX_SIP_PASSWORD', '>fixture-sip-password'),
-                 ('SMITLINE_FRITZBOX_ARI_PASSWORD', '>fixture-ari-password'),
-                 ('SMITLINE_FRITZBOX_ENDPOINT', 'global'),
-                 ('SMITLINE_FRITZBOX_ENDPOINT', 'fritzbox-auth'),
-                 ('SMITLINE_FRITZBOX_ARI_USERNAME', 'general'),
-                 ('SMITLINE_FRITZBOX_ARI_PASSWORD', 'short'),
-                 ('SMITLINE_FRITZBOX_ENDPOINT', '../../evil'),
+                 ('SMITLINE_ASTERISK_ARI_PASSWORD', '>fixture-ari-password'),
+                 ('SMITLINE_ASTERISK_ENDPOINT', 'global'),
+                 ('SMITLINE_ASTERISK_ENDPOINT', 'fritzbox-auth'),
+                 ('SMITLINE_ASTERISK_ARI_USERNAME', 'general'),
+                 ('SMITLINE_ASTERISK_ARI_PASSWORD', 'short'),
+                 ('SMITLINE_ASTERISK_ENDPOINT', '../../evil'),
+                 ('SMITLINE_ASTERISK_ENDPOINT', 'incompatible.endpoint'),
                  ('FRITZBOX_SIP_BIND_PORT', '0'),
                  ('FRITZBOX_ARI_PORT', '65536')]
         for name, value in cases:

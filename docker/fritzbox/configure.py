@@ -57,14 +57,16 @@ def render(env):
         raise ValueError('FRITZBOX_HOST must be an IPv4 address or DNS hostname, not a URL')
     username = _identifier(env, 'FRITZBOX_SIP_USERNAME')
     password = _password(env, 'FRITZBOX_SIP_PASSWORD')
-    endpoint = _identifier(env, 'SMITLINE_FRITZBOX_ENDPOINT', 'fritzbox')
+    endpoint = _identifier(env, 'SMITLINE_ASTERISK_ENDPOINT', 'fritzbox')
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', endpoint):
+        raise ValueError('SMITLINE_ASTERISK_ENDPOINT must contain letters, digits, _ or -')
     if endpoint.lower() in {'global', 'transport-udp', 'fritzbox-auth', 'fritzbox-aor',
                             'fritzbox-registration', 'fritzbox-identify'}:
-        raise ValueError('SMITLINE_FRITZBOX_ENDPOINT conflicts with a reserved section')
-    ari_user = _identifier(env, 'SMITLINE_FRITZBOX_ARI_USERNAME', 'smitline')
+        raise ValueError('SMITLINE_ASTERISK_ENDPOINT conflicts with a reserved section')
+    ari_user = _identifier(env, 'SMITLINE_ASTERISK_ARI_USERNAME', 'smitline')
     if ari_user.lower() == 'general':
-        raise ValueError('SMITLINE_FRITZBOX_ARI_USERNAME conflicts with a reserved section')
-    ari_password = _password(env, 'SMITLINE_FRITZBOX_ARI_PASSWORD', minimum=16)
+        raise ValueError('SMITLINE_ASTERISK_ARI_USERNAME conflicts with a reserved section')
+    ari_password = _password(env, 'SMITLINE_ASTERISK_ARI_PASSWORD', minimum=16)
     sip_port = _port(env, 'FRITZBOX_SIP_PORT', 5060)
     bind_port = _port(env, 'FRITZBOX_SIP_BIND_PORT', 5067)
     ari_port = _port(env, 'FRITZBOX_ARI_PORT', 8088)

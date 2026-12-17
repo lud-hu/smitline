@@ -82,9 +82,13 @@ def _phone_rate(provider, environ):
     override = (environ or {}).get('SMITLINE_PHONE_PRICE_PER_MINUTE')
     if override:
         try:
-            return float(override), 0.0
+            rate = float(override)
+            if math.isfinite(rate) and rate >= 0:
+                return rate, 0.0
         except ValueError:
             pass
+    if provider == 'asterisk':
+        return None, 0.0  # Subscriber tariff is unknown; never borrow Twilio's US rate.
     return PHONE_PER_MINUTE.get(provider, DEFAULT_PHONE_PER_MINUTE), PHONE_PER_CALL.get(provider, 0.0)
 
 
@@ -95,6 +99,8 @@ def _phone_item(record, environ):
     price = usage.get('phonePrice')
     item = {'kind': 'phone', 'provider': provider, 'seconds': seconds}
     rate, per_call = _phone_rate(provider, environ)
+    if rate is None:
+        return dict(item, amount=None, source='unknown_tariff') if seconds else None
     # The owner's phone, when the call rang it (phone_owner.py), is a second call: always an
     # estimate, since the provider price looked up is the first call's.
     owner_seconds = usage.get('ownerLegSeconds') or 0
@@ -172,7 +178,8 @@ def call_cost(record, environ=None):
         'phone': _money(phone),
         'openai': _money(sum(priced) - phone),
         'estimated': any(item['source'] == 'estimate' for item in items),
-        'unpriced': sorted({item['model'] for item in items if item['amount'] is None}),
+        'unpriced': sorted({item.get('model') or item.get('provider') or item['kind']
+                            for item in items if item['amount'] is None}),
         'items': items,
         'pricesAsOf': PRICES_AS_OF,
     }

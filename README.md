@@ -87,6 +87,8 @@ With these ready, setup takes about 10 minutes.
 
 A call costs about 6 cents a minute with SignalWire: roughly $0.011 for the phone line (plus $0.006 a call) and $0.05 for GPT-Live. A two-minute test call to a plumber cost us 14 cents.
 
+**Local SIP alternative (developer preview):** the [Asterisk backend](docs/asterisk.md) uses your own local PBX instead of SignalWire/Twilio, with a [FRITZ!Box landline profile](docs/fritzbox.md). A [single Smitline + Asterisk Compose stack](docs/asterisk-compose.md) is included for local Linux/Coolify use. Device, carrier, image-build and deployment acceptance checks are documented separately; do not treat configuration/unit tests as live-call verification.
+
 Then just ask: *"Call +1 … and …"*, *"Practice the call on me first"*, or *"Join this meeting: &lt;link&gt;"*. The dashboard is at http://127.0.0.1:8095.
 
 <details>
@@ -136,6 +138,8 @@ More in [security and privacy](docs/security.md) and the [phone guardrails](docs
 | --- | --- |
 | [Calls](docs/calls.md) | Briefs, results, costs and the REST API |
 | [Phone calls](docs/phone.md) | SignalWire and Twilio, guardrails, recording, settings |
+| [Local Asterisk / SIP](docs/asterisk.md) | Generic local phone backend and FRITZ!Box configuration profile |
+| [Smitline + Asterisk Compose](docs/asterisk-compose.md) | One local Linux stack, Coolify import, private access and acceptance tests |
 | [Meetings](docs/meetings.md) | Joining Zoom, Teams and Meet, and the meetings console |
 | [Agents](docs/agents.md) | MCP, the CLI, SDKs, and the remote connector for cloud agents |
 | [MCP directories](docs/mcp-directories.md) | Where Smitline is listed, and publishing a release there |

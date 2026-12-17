@@ -5,7 +5,7 @@
 > hardware checklist below before relying on calls. No test in this repository
 > needs your actual SIP credentials or places a PSTN call automatically.
 
-The `fritzbox` phone backend places outgoing calls through an IP telephone
+The generic [`asterisk` backend](asterisk.md), with this FRITZ!Box profile, places outgoing calls through an IP telephone
 registered on your FRITZ!Box. A local Asterisk instance handles SIP registration,
 SDP/RTP, and G.711 codec conversion. Smitline handles the existing call brief,
 conversation, AI disclosure, transcripts, guardrails, and result API.
@@ -46,6 +46,10 @@ browser-based Zoom/Teams/Meet behavior and default cloud phone providers are
 unchanged. Start testing without recording, hold features, or phone-menu tasks;
 validate the features you need separately before using them on real calls.
 
+Want both services in one deployment? Use the [single Smitline + Asterisk Compose
+stack](asterisk-compose.md), including the local Coolify import instructions. The
+manual sidecar-only setup below remains available for an existing Smitline daemon.
+
 ## 1. Create a dedicated IP telephone on the router
 
 In the FRITZ!Box interface, create a new telephone under **Telephony -> Telephony
@@ -78,9 +82,9 @@ Edit `.env.fritzbox` locally:
 FRITZBOX_HOST=fritz.box
 FRITZBOX_SIP_USERNAME=your-dedicated-ip-phone-username
 FRITZBOX_SIP_PASSWORD=your-dedicated-ip-phone-password
-SMITLINE_FRITZBOX_ARI_USERNAME=smitline
-SMITLINE_FRITZBOX_ARI_PASSWORD=your-new-random-local-ari-password
-SMITLINE_FRITZBOX_ENDPOINT=fritzbox
+SMITLINE_ASTERISK_ARI_USERNAME=smitline
+SMITLINE_ASTERISK_ARI_PASSWORD=your-new-random-local-ari-password
+SMITLINE_ASTERISK_ENDPOINT=fritzbox
 ```
 
 The ARI password must have at least 16 characters and must differ from your router
@@ -123,11 +127,11 @@ In the daemon's private `.env` (or its startup environment):
 
 ```dotenv
 OPENAI_API_KEY=your-openai-project-api-key
-SMITLINE_PHONE_PROVIDER=fritzbox
-SMITLINE_FRITZBOX_ARI_URL=http://127.0.0.1:8088/ari
-SMITLINE_FRITZBOX_ARI_USERNAME=smitline
-SMITLINE_FRITZBOX_ARI_PASSWORD=the-same-local-ari-password-as-above
-SMITLINE_FRITZBOX_ENDPOINT=fritzbox
+SMITLINE_PHONE_PROVIDER=asterisk
+SMITLINE_ASTERISK_ARI_URL=http://127.0.0.1:8088/ari
+SMITLINE_ASTERISK_ARI_USERNAME=smitline
+SMITLINE_ASTERISK_ARI_PASSWORD=the-same-local-ari-password-as-above
+SMITLINE_ASTERISK_ENDPOINT=fritzbox
 ```
 
 Restart the daemon after selecting a different backend. Do not put FRITZ!Box SIP
@@ -172,12 +176,18 @@ python3 -m unittest discover -s docker/fritzbox -p 'test_*.py' -v
 ```
 
 Runtime adapter tests use controlled ARI/WebSocket and voice test doubles. The
-separate **FRITZBox adapter** CI workflow builds the real pinned Asterisk image
-and bridges two local WebSocket channels to test G.711 audio and playout controls.
-Its SIP registration is directed only to an unused loopback port, and it never
-calls a telephone number or OpenAI. `scripts/smoke-fritzbox-ari.py` is for that
-disposable loopback instance, not a production PBX. Passing it is not evidence
-that a FRITZ!Box/carrier combination has been tested.
+optional **FRITZBox adapter** CI template at `docker/fritzbox/ci.example.yml` builds
+the real pinned Asterisk image and bridges two local WebSocket channels to test
+G.711 audio and playout controls. To enable it, a repository maintainer must copy
+it to `.github/workflows/fritzbox.yml` with an account/token authorized to manage
+workflows. It is not enabled by merely including the template in this PR.
+
+The template's SIP registration is directed only to an unused loopback port, and
+it never calls a telephone number or OpenAI. `scripts/smoke-asterisk-ari.py` is for
+that disposable loopback instance, not a production PBX. Passing it is not evidence
+that a FRITZ!Box/carrier combination has been tested. Where Docker is unavailable,
+the image build and this real-Asterisk smoke test remain unverified; unit tests
+are not a substitute for them.
 
 References: [Asterisk media WebSockets](https://docs.asterisk.org/Configuration/Channel-Drivers/WebSocket/),
 [ARI channels](https://docs.asterisk.org/Asterisk_22_Documentation/API_Documentation/Asterisk_REST_Interface/Channels_REST_API/).
