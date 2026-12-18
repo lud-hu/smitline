@@ -70,7 +70,8 @@ services:
       SMITLINE_CONTROL_PORT: ${SMITLINE_CONTROL_PORT:-8095}
       SMITLINE_VOLUME: ${SMITLINE_VOLUME:-smitline-asterisk-data}
       SMITLINE_MEETING_IMAGE: ${SMITLINE_MEETING_IMAGE:-ghcr.io/kaelorlabs/smitline-meeting:0.3.20}
-      SMITLINE_VOICE: ${SMITLINE_VOICE:-marin}
+      # Voice defaults are persisted in /data/.env and managed through MCP update_profile.
+      # Do not inject SMITLINE_VOICE/SMITLINE_MEETING_VOICE here: they override saved choices.
       SMITLINE_VOICE_MODEL: ${SMITLINE_VOICE_MODEL:-gpt-live-1.1}
       SMITLINE_ALLOWED_CALLING_CODES: ${SMITLINE_ALLOWED_CALLING_CODES:-}
       SMITLINE_CALLING_HOURS: ${SMITLINE_CALLING_HOURS:-08:00-21:00}

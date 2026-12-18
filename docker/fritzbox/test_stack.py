@@ -59,6 +59,12 @@ class StackTests(unittest.TestCase):
         self.assertEqual(asterisk['user'], '10001:10001')
         self.assertTrue(asterisk['read_only'])
 
+    def test_voice_defaults_remain_editable_through_mcp(self):
+        config = self.config({'SMITLINE_VOICE': 'marin', 'SMITLINE_MEETING_VOICE': 'marin'})
+        for service in config['services'].values():
+            self.assertNotIn('SMITLINE_VOICE', service.get('environment', {}))
+            self.assertNotIn('SMITLINE_MEETING_VOICE', service.get('environment', {}))
+
     def test_console_proxy_uses_requested_caddyfile_without_credentials(self):
         config = self.config()
         proxy = config['services']['console-proxy']
