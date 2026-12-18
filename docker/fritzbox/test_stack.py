@@ -59,6 +59,13 @@ class StackTests(unittest.TestCase):
         self.assertEqual(asterisk['user'], '10001:10001')
         self.assertTrue(asterisk['read_only'])
 
+    def test_listening_requires_explicit_opt_in(self):
+        for value in (None, '', '0', '1'):
+            with self.subTest(value=value):
+                config = self.config({} if value is None else {'SMITLINE_LISTEN': value})
+                self.assertEqual(config['services']['smitline']['environment']['SMITLINE_LISTEN'],
+                                 value or '0')
+
     def test_voice_defaults_remain_editable_through_mcp(self):
         config = self.config({'SMITLINE_VOICE': 'marin', 'SMITLINE_MEETING_VOICE': 'marin'})
         for service in config['services'].values():
