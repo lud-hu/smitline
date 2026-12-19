@@ -803,22 +803,26 @@ class PhoneSession(HoldMixin, OwnerLegMixin):
             asyncio.create_task(self.pacer.run(), name='twilio-out'),
             asyncio.create_task(self._open(), name='call-opening'),
         ]
-        done, _pending = await asyncio.wait(ending, return_when=asyncio.FIRST_COMPLETED)
-        for task in done:
-            if not task.cancelled() and task.exception():
-                self.fail(f'The call broke ({_error_code(task.exception())}).')
-        if not voice.done() and self.live is not None and not self.asleep:
-            # Close gracefully so session.closed reports final usage.
-            await self.live.close()
-            try:
-                await asyncio.wait_for(asyncio.shield(voice), 5.0)
-            except (asyncio.TimeoutError, Exception):
-                pass
-        for task in ending + helpers:
-            task.cancel()
-        await asyncio.gather(*ending, *helpers, return_exceptions=True)
-        await self._end_owner_leg()
-        await self._close_stream()
+        try:
+            done, _pending = await asyncio.wait(ending, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                if not task.cancelled() and task.exception():
+                    self.fail(f'The call broke ({_error_code(task.exception())}).')
+            if not voice.done() and self.live is not None and not self.asleep:
+                # Close gracefully so session.closed reports final usage.
+                await self.live.close()
+                try:
+                    await asyncio.wait_for(asyncio.shield(voice), 5.0)
+                except (asyncio.TimeoutError, Exception):
+                    pass
+        finally:
+            # Cancellation (daemon shutdown or transport timeout) must also retire every
+            # media/voice helper before run() closes its recorder and voice manager.
+            for task in ending + helpers:
+                task.cancel()
+            await asyncio.gather(*ending, *helpers, return_exceptions=True)
+            await self._end_owner_leg()
+            await self._close_stream()
         if self.error_detail and self.call_sid and not self._hanging_up:
             # The voice side failed while the caller was still on the line.
             await self.hangup('error')
@@ -840,29 +844,34 @@ class PhoneSession(HoldMixin, OwnerLegMixin):
                 media = data.get('media') or {}
                 if media.get('track', 'inbound') == 'inbound' and media.get('payload'):
                     payload = media['payload']
-                    self.provider_clock.observe(media.get('timestamp'))
-                    if self._trace is not None:
-                        self._note('in', ts=media.get('timestamp'), seq=data.get('sequenceNumber'))
-                    if self._owner_on_line():
-                        await self._to_owner(payload)  # the owner talks with them (phone_owner.py)
-                    if self.asleep:
-                        self._frames.append(payload)  # for the voice when it wakes (phone_hold.py)
-                    elif self.live is not None:
-                        await self.live.send_audio(payload)
-                    self.tap.push('other', payload)
-                    self._record('other', payload)
-                    if self.holdbook.on_hold:
-                        try:
-                            self._hear_hold(payload, base64.b64decode(payload))
-                        except ValueError:
-                            pass
-                    await self._hear(payload)
+                    await self._receive_phone_audio(payload, timestamp=media.get('timestamp'),
+                                                    sequence=data.get('sequenceNumber'))
             elif event == 'mark':
                 self.pacer.mark_played((data.get('mark') or {}).get('name'))
             elif event == 'stop':
                 break
         if self.end_reason is None:
             self.end_reason = 'remote_hangup'
+
+    async def _receive_phone_audio(self, payload, *, timestamp=None, sequence=None):
+        """Shared incoming audio semantics for relayed phone transports."""
+        self.provider_clock.observe(timestamp)
+        if self._trace is not None:
+            self._note('in', ts=timestamp, seq=sequence)
+        if self._owner_on_line():
+            await self._to_owner(payload)
+        if self.asleep:
+            self._frames.append(payload)
+        elif self.live is not None:
+            await self.live.send_audio(payload)
+        self.tap.push('other', payload)
+        self._record('other', payload)
+        if self.holdbook.on_hold:
+            try:
+                self._hear_hold(payload, base64.b64decode(payload))
+            except ValueError:
+                pass
+        await self._hear(payload)
 
     async def _let_long_greeting_finish(self):
         """A call screener or voicemail greeting pauses mid-message: wait for real quiet."""

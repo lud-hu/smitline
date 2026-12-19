@@ -52,7 +52,7 @@ def shutdown_grace(env):
 
 
 def build_call_service(project_root, data_root, daemon, lines=None, gateway_port=None,
-                       runtime_root=None):
+                       runtime_root=None, server_mode=False):
     from call_hooks import load_hooks, read_env_file
     from call_notify import WebhookNotifier, load_or_create_secret
     from call_service import CallService
@@ -72,8 +72,16 @@ def build_call_service(project_root, data_root, daemon, lines=None, gateway_port
                        store=store, notifier=notifier)
     environ = lambda: getattr(hooks, 'environ', os.environ)
     port = gateway_port or int(startup_env.get('SMITLINE_GATEWAY_PORT') or GATEWAY_PORT)
-    public = PublicUrl(environ, port)
-    phone = PhoneLine(public_url=public.get, public_available=public.available, environ=environ)
+    provider = str(startup_env.get('SMITLINE_PHONE_PROVIDER') or '').strip().lower()
+    if provider == 'asterisk':
+        from asterisk_line import AsteriskLine
+        phone = AsteriskLine(environ=environ, server_mode=server_mode)
+        public = None
+    elif provider in ('', 'twilio', 'signalwire'):
+        public = PublicUrl(environ, port)
+        phone = PhoneLine(public_url=public.get, public_available=public.available, environ=environ)
+    else:
+        raise ValueError('Unsupported SMITLINE_PHONE_PROVIDER; use asterisk, twilio or signalwire.')
     from meeting_finalizer import meeting_transcript, meeting_transcript_pieces
     recordings = Path(runtime_root or (Path(project_root) / 'meeting-runtime'))
     meeting = MeetingLine(daemon, transcript=lambda meeting_id: meeting_transcript(recordings, meeting_id),
@@ -81,6 +89,9 @@ def build_call_service(project_root, data_root, daemon, lines=None, gateway_port
                           phone=phone)
     available = {'meeting': meeting, 'phone': phone}
     available.update(lines or {})
+    phone = available['phone']
+    if hasattr(available['meeting'], 'phone'):
+        available['meeting'].phone = phone
     service = CallService(store, hooks=hooks, lines=available, shutdown_grace=shutdown_grace(startup_env))
     service.phone_line = phone
     service.public_url = public
@@ -118,6 +129,11 @@ def attach_phone_gateway(app, service):
     from aiohttp import web
     from phone_gateway import create_gateway_app
 
+    if not getattr(service.phone_line, 'requires_gateway', True):
+        async def start_local_line(_app):
+            service.reconcile()
+        app.on_startup.append(start_local_line)
+        return
     gateway = create_gateway_app(service.phone_line, service,
                                  current_url=service.public_url.current)
     runner = web.AppRunner(gateway)
@@ -201,7 +217,8 @@ def build_app(args):
         on_auth_token=publish_auth_token,
         supervisor=supervisor,
         call_service_factory=lambda daemon: build_call_service(project_root, data_root, daemon,
-                                                               runtime_root=runtime_root),
+                                                               runtime_root=runtime_root,
+                                                               server_mode=args.server),
         api_tokens=api_tokens,
         server_mode=args.server,
     )

@@ -14,6 +14,7 @@ import { isManaged } from '../../sdk-typescript/src/index.mjs';
 export const SECRET_KEYS = Object.freeze([
   'OPENAI_API_KEY', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'SIGNALWIRE_API_TOKEN', 'SIGNALWIRE_SIGNING_KEY',
   'SMITLINE_CONNECTOR_PASSPHRASE', 'SMITLINE_SIP_PASSWORD', 'OPENAI_WEBHOOK_SECRET',
+  'SMITLINE_ASTERISK_ARI_PASSWORD',
 ]);
 export const SETTING_KEYS = Object.freeze([
   'SMITLINE_OWNER_NAME', 'SMITLINE_OWNER_PHONE', 'SMITLINE_VOICE', 'SMITLINE_MEETING_VOICE', 'SMITLINE_CALLER_ID',
@@ -27,6 +28,8 @@ export const SETTING_KEYS = Object.freeze([
   'SMITLINE_CALLING_HOURS', 'SMITLINE_MAX_CALLS_PER_NUMBER', 'SMITLINE_MAX_CALLS_PER_HOUR',
   'SMITLINE_ALLOW_PREMIUM_NUMBERS', 'SMITLINE_MEETING_CAMERA_STYLE', 'SMITLINE_MEETING_CAMERA_PACK',
   'SMITLINE_LISTEN', 'SMITLINE_VOICE_MODEL',
+  'SMITLINE_ASTERISK_ARI_URL', 'SMITLINE_ASTERISK_ARI_USERNAME', 'SMITLINE_ASTERISK_ENDPOINT',
+  'SMITLINE_ASTERISK_CALLER_ID',
 ]);
 export const PHONE_AUDIO_MODES = Object.freeze(['relay', 'sip', 'sip-webhook']);
 /** GPT-Live models, the default first (meeting-runtime/voice_core.py LIVE_MODELS). */
@@ -43,10 +46,10 @@ const MCP_NAME = 'smitline';
 // Skills a local agent can use without opening this repository.
 const INSTALLED_SKILLS = ['call-with-smitline'];
 
-/** 'twilio' or 'signalwire', chosen the same way as the daemon (call_hooks.phone_provider). */
+/** Phone provider, chosen the same way as the daemon (call_hooks.phone_provider). */
 export function phoneProvider(env) {
   const chosen = String(env.SMITLINE_PHONE_PROVIDER || '').trim().toLowerCase();
-  if (['twilio', 'signalwire'].includes(chosen)) return chosen;
+  if (['twilio', 'signalwire', 'asterisk'].includes(chosen)) return chosen;
   return present(env.SIGNALWIRE_PROJECT_ID) && !present(env.TWILIO_ACCOUNT_SID) ? 'signalwire' : 'twilio';
 }
 
@@ -150,6 +153,7 @@ export function connectorOrigin(value, { allowLoopback = false } = {}) {
 
 export function validateSetting(key, value, { env = process.env } = {}) {
   if (!SETTING_KEYS.includes(key)) {
+    if (key === 'SMITLINE_ASTERISK_ARI_PASSWORD') throw new Error(`${key} is a secret: enter it only in the private .env file, not in chat`);
     if (SECRET_KEYS.includes(key)) throw new Error(`${key} is a secret: enter it on the page from "smitline setup secrets"`);
     throw new Error(`unknown setting ${key}; allowed: ${SETTING_KEYS.join(', ')}`);
   }
@@ -188,8 +192,26 @@ export function validateSetting(key, value, { env = process.env } = {}) {
   if (key === 'OPENAI_PROJECT_ID' && !/^proj_[A-Za-z0-9]+$/.test(text)) {
     throw new Error('OPENAI_PROJECT_ID must be your OpenAI project ID, which starts with proj_');
   }
-  if (key === 'SMITLINE_PHONE_PROVIDER' && !['twilio', 'signalwire'].includes(text)) {
-    throw new Error('SMITLINE_PHONE_PROVIDER must be twilio or signalwire');
+  if (key === 'SMITLINE_PHONE_PROVIDER' && !['twilio', 'signalwire', 'asterisk'].includes(text)) {
+    throw new Error('SMITLINE_PHONE_PROVIDER must be twilio, signalwire or asterisk');
+  }
+  if (key === 'SMITLINE_ASTERISK_ARI_URL') {
+    // Check the literal host before WHATWG URL can normalize alternate IPv4 forms.
+    const literal = /^https?:\/\/(?:127\.0\.0\.1|\[::1\])(?::[0-9]+)?\/ari\/*$/i.test(text);
+    let url;
+    try { url = new URL(text); } catch { /* reported below without echoing credentials */ }
+    if (!literal || !url || url.pathname.replace(/\/+$/, '') !== '/ari') {
+      throw new Error('SMITLINE_ASTERISK_ARI_URL must be a loopback http(s) URL ending in /ari');
+    }
+  }
+  if (key === 'SMITLINE_ASTERISK_ARI_USERNAME' && /[:\r\n]/.test(String(value ?? ''))) {
+    throw new Error('SMITLINE_ASTERISK_ARI_USERNAME must be an ARI username without colon or line breaks');
+  }
+  if (key === 'SMITLINE_ASTERISK_ENDPOINT' && !/^[A-Za-z0-9_-]+$/.test(text)) {
+    throw new Error('SMITLINE_ASTERISK_ENDPOINT must contain only letters, digits, _ or -');
+  }
+  if (key === 'SMITLINE_ASTERISK_CALLER_ID' && text && !/^\+?[A-Za-z0-9_.-]{1,64}$/.test(text)) {
+    throw new Error('SMITLINE_ASTERISK_CALLER_ID must be a number or SIP user (letters, digits, +, _, . or -)');
   }
   if (key === 'SMITLINE_CALLING_HOURS' && text !== 'off') {
     const match = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(text);
@@ -433,12 +455,45 @@ export async function setupStatus({
     fix: 'smitline setup secrets (or: smitline setup set SMITLINE_OWNER_NAME "<name>")',
   }));
 
-  // Phone calls go through SignalWire (free trial works) or Twilio (upgraded account).
   const provider = phoneProvider(env);
+  const asterisk = provider === 'asterisk';
+  let accountSaved;
+  let numberKey;
+  if (asterisk) {
+    const missing = [];
+    const defaults = { SMITLINE_ASTERISK_ARI_URL: 'http://127.0.0.1:8088/ari',
+      SMITLINE_ASTERISK_ARI_USERNAME: 'smitline', SMITLINE_ASTERISK_ENDPOINT: 'smitline-trunk' };
+    for (const [key, fallback] of Object.entries(defaults)) {
+      const value = env[key] || fallback;
+      try {
+        validateSetting(key, value);
+        // Settings setters trim before saving, but manually edited endpoint names must
+        // match the runtime's untrimmed endpoint validation too.
+        if (key === 'SMITLINE_ASTERISK_ENDPOINT' && !/^[A-Za-z0-9_-]+$/.test(value)) missing.push(key);
+      } catch { missing.push(key); }
+    }
+    if (!present(env.SMITLINE_ASTERISK_ARI_PASSWORD)) missing.push('SMITLINE_ASTERISK_ARI_PASSWORD');
+    accountSaved = missing.length === 0;
+    checks.push(check('phone_account', 'Local Asterisk gateway configuration', accountSaved, {
+      group: 'phone', required: false,
+      detail: `${accountSaved ? 'Saved configuration' : `Incomplete configuration: check ${missing.join(', ')}`}; router and ARI connectivity not live verified`,
+      fix: 'Configure the local gateway following the Asterisk setup documentation; enter the ARI password only in the private .env file, not in chat',
+    }));
+    checks.push(check('caller_id', 'Number calls come from', true, {
+      group: 'phone', required: false, detail: 'router-assigned; configured on the Asterisk, not with SMITLINE_CALLER_ID',
+    }));
+    checks.push(check('owner_phone', 'Your phone number', true, {
+      group: 'phone', required: false, detail: 'not required for the local gateway; inbound calls and transfers are unsupported',
+    }));
+    checks.push(check('phone_audio', 'How call audio travels', true, {
+      group: 'phone', required: false, detail: 'through the local Asterisk/Asterisk gateway; saved configuration only, audio not live verified',
+    }));
+  } else {
+  // Cloud phone calls go through SignalWire (free trial works) or Twilio (upgraded account).
   const sw = provider === 'signalwire';
   const providerName = sw ? 'SignalWire' : 'Twilio';
-  const numberKey = sw ? 'SIGNALWIRE_FROM_NUMBER' : 'TWILIO_FROM_NUMBER';
-  const accountSaved = sw
+  numberKey = sw ? 'SIGNALWIRE_FROM_NUMBER' : 'TWILIO_FROM_NUMBER';
+  accountSaved = sw
     ? ['SIGNALWIRE_SPACE', 'SIGNALWIRE_PROJECT_ID', 'SIGNALWIRE_API_TOKEN'].every((key) => present(env[key]))
     : present(env.TWILIO_ACCOUNT_SID) && present(env.TWILIO_AUTH_TOKEN);
   let account = { ok: accountSaved };
@@ -515,6 +570,7 @@ export async function setupStatus({
     detail: present(env.SMITLINE_PUBLIC_URL) ? env.SMITLINE_PUBLIC_URL : (reachable ? 'Cloudflare quick tunnel on first call' : 'no tunnel available'),
     fix: 'Start Docker or install cloudflared, or set SMITLINE_PUBLIC_URL on a server',
   }));
+  }
 
   if (managed) {
     // Agents run on the host, which the container cannot see.
@@ -544,10 +600,10 @@ export async function setupStatus({
   const phoneReady = coreReady && checks.filter((c) => c.group === 'phone' && c.id !== 'owner_phone').every((c) => c.ok === true);
   const meetingsReady = coreReady && checks.find((c) => c.id === 'docker').ok === true;
   // The first call rings the owner's phone; without phone setup it is a meeting instead.
-  const firstCallReady = phoneReady && checks.find((c) => c.id === 'owner_phone').ok === true;
+  const firstCallReady = !asterisk && phoneReady && checks.find((c) => c.id === 'owner_phone').ok === true;
   // Phone steps become next steps once the user has started on phone calls; until then
   // only the question "do you want phone calls?" is asked, and the rest is optional.
-  const wantsPhone = accountSaved || [numberKey, 'SMITLINE_CALLER_ID', 'SMITLINE_OWNER_PHONE', 'SIGNALWIRE_SPACE', 'SIGNALWIRE_PROJECT_ID', 'TWILIO_ACCOUNT_SID']
+  const wantsPhone = asterisk || accountSaved || [numberKey, 'SMITLINE_CALLER_ID', 'SMITLINE_OWNER_PHONE', 'SIGNALWIRE_SPACE', 'SIGNALWIRE_PROJECT_ID', 'TWILIO_ACCOUNT_SID']
     .some((key) => present(env[key]));
   const step = (c) => ({ id: c.id, ask: c.ask, fix: c.fix, ...(c.suggest ? { suggest: c.suggest } : {}) });
   const pending = checks.filter((c) => c.ok !== true);
@@ -827,8 +883,12 @@ ${error ? `<p class="field-error" id="${id}-error">${escapeHtml(error)}</p>` : '
 ${field.hint ? `<p class="hint" id="${id}-hint">${linked(field.hint)}</p>` : ''}
 </div>`;
   };
-  const groups = [...new Set(FIELDS.map((f) => f.group))];
-  const sections = groups.map((group) => {
+  const asterisk = phoneProvider(saved) === 'asterisk';
+  const inactivePhoneGroups = new Set(['Phone calls (optional)', 'SignalWire (free trial)', 'Twilio (upgraded account)']);
+  const groups = [...new Set(FIELDS.map((f) => f.group))]
+    .filter((group) => !asterisk || !inactivePhoneGroups.has(group));
+  const localPhone = asterisk ? '<section class="card"><h2>Phone calls through your local Asterisk PBX</h2><p>Caller ID comes from the PBX and its SIP endpoint. No cloud phone-provider account or caller-number field is needed here. Configure local ARI access in the private <code>.env</code> file, following <code>docs/asterisk.md</code>. Do not paste the ARI password into an agent chat. SIP credentials stay in Asterisk.</p></section>' : '';
+  const sections = localPhone + groups.map((group) => {
     const fields = FIELDS.filter((f) => f.group === group);
     const rows = fields.map(fieldHtml).join('\n');
     const hint = groupHints[group] ? `<p class="group-hint">${linked(groupHints[group])}</p>` : '';
@@ -934,6 +994,7 @@ export function missingForDone(env) {
   for (const field of FIELDS.filter((f) => f.group === 'Required')) {
     if (!present(env[field.key])) errors.push(`${field.label} is required`);
   }
+  if (phoneProvider(env) === 'asterisk') return errors;
   for (const [name, keys] of REQUIRED_TOGETHER) {
     if (!keys.some((key) => present(env[key]))) continue;
     for (const key of keys) {

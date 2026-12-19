@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
-  accountFields, availableVoices, containerRegistration, createSignalWireTrunk, localMcpConnection, missingForDone, parseEnv, readEnv, registerAgents, removeSetting, renderSecretsPage, sanitizeSubmission,
+  phoneProvider, SECRET_KEYS, SETTING_KEYS, accountFields, availableVoices, containerRegistration, createSignalWireTrunk, localMcpConnection, missingForDone, parseEnv, readEnv, registerAgents, removeSetting, renderSecretsPage, sanitizeSubmission,
   serveSecretsPage, setupStatus, validateSetting, windowsProfile, writeEnv, SETUP_PAGE_PORT, setupPagePort, colleagueVersion,
 } from '../src/setup.mjs';
 
@@ -219,6 +219,90 @@ test('the secrets page explains saved fields, errors, and the finish without ech
   assert.match(finished, /still missing/);
   assert.match(finished, /Your name/);
   assert.ok(!finished.includes('<form'));
+});
+
+test('Asterisk setup ignores inactive cloud credentials and renders PBX-specific phone guidance', () => {
+  const env = { SMITLINE_PHONE_PROVIDER: 'asterisk', OPENAI_API_KEY: 'sk-fixture',
+    SMITLINE_OWNER_NAME: 'Robin', SMITLINE_ASTERISK_ARI_PASSWORD: 'local-secret-fixture',
+    SIGNALWIRE_PROJECT_ID: 'leftover-project', TWILIO_ACCOUNT_SID: 'leftover-account' };
+  assert.deepEqual(missingForDone(env), []);
+  assert.ok(missingForDone({ ...env, OPENAI_API_KEY: '' }).includes('OpenAI API key is required'));
+  const html = renderSecretsPage(env, '/setup/x', '', { done: true });
+  assert.match(html, /local Asterisk PBX/);
+  assert.match(html, /Caller ID comes from/);
+  assert.match(html, /docs\/asterisk\.md/);
+  assert.match(html, /name="OPENAI_API_KEY" type="password"/);
+  assert.doesNotMatch(html, /add your number here|signalwire\.com|name="SIGNALWIRE_|name="TWILIO_|name="SMITLINE_CALLER_ID"/);
+  assert.doesNotMatch(html, /local-secret-fixture|sk-fixture/);
+});
+
+test('Asterisk settings allow only local ARI and keep its password secret', () => {
+  assert.equal(phoneProvider({ SMITLINE_PHONE_PROVIDER: ' Asterisk ' }), 'asterisk');
+  assert.equal(validateSetting('SMITLINE_PHONE_PROVIDER', 'asterisk'), 'asterisk');
+  for (const url of ['http://127.0.0.1:8088/ari', 'https://[::1]:8089/ari/']) {
+    assert.equal(validateSetting('SMITLINE_ASTERISK_ARI_URL', url), url);
+  }
+  for (const url of ['http://localhost:8088/ari', 'http://192.168.1.1/ari', 'http://127.1/ari',
+    'http://2130706433/ari', 'http://127.0.0.1:99999/ari', 'http://user:pass@127.0.0.1/ari',
+    'http://127.0.0.1/ari?key=x', 'http://127.0.0.1/ari#x', 'http://127.0.0.1/ARI', 'ftp://127.0.0.1/ari', 'http://127.0.0.1/other']) {
+    assert.throws(() => validateSetting('SMITLINE_ASTERISK_ARI_URL', url), /SMITLINE_ASTERISK_ARI_URL/);
+  }
+  assert.equal(validateSetting('SMITLINE_ASTERISK_ARI_USERNAME', 'local-user'), 'local-user');
+  assert.throws(() => validateSetting('SMITLINE_ASTERISK_ARI_USERNAME', 'user:pass'), /username/i);
+  assert.equal(validateSetting('SMITLINE_ASTERISK_ENDPOINT', 'asterisk_1-out'), 'asterisk_1-out');
+  for (const endpoint of ['', 'PJSIP/asterisk', '../trunk', 'bad name']) {
+    assert.throws(() => validateSetting('SMITLINE_ASTERISK_ENDPOINT', endpoint), /SMITLINE_ASTERISK_ENDPOINT/);
+  }
+  const key = 'SMITLINE_ASTERISK_ARI_PASSWORD';
+  assert.ok(SECRET_KEYS.includes(key));
+  assert.ok(!SETTING_KEYS.includes(key));
+  assert.throws(() => validateSetting(key, 'fixture-password'), /secret.*private \.env/);
+  assert.deepEqual(sanitizeSubmission(new URLSearchParams({ [key]: 'fixture-password' })).updates, {});
+  assert.ok(!JSON.stringify(accountFields({ [key]: 'fixture-password' }, {})).includes('fixture-password'));
+  assert.ok(!renderSecretsPage({ [key]: 'fixture-password' }, '/setup/x').includes('fixture-password'));
+});
+
+test('Asterisk status describes saved local config, never verifies telephony or suggests cloud setup', async (t) => {
+  const root = await tempRoot(t);
+  await fs.mkdir(path.join(root, 'node_modules', 'mammoth'), { recursive: true });
+  const env = { SMITLINE_PHONE_PROVIDER: 'asterisk', OPENAI_API_KEY: 'sk-fixture', SMITLINE_OWNER_NAME: 'Robin',
+    SMITLINE_ASTERISK_ARI_PASSWORD: 'fixture-password', TWILIO_ACCOUNT_SID: 'AC-fixture', TWILIO_AUTH_TOKEN: 'fixture-token',
+    SMITLINE_PHONE_AUDIO: 'sip', SMITLINE_CALLER_ID: 'not-used' };
+  const urls = [];
+  const options = { root, env, runner: fakeRunner({ 'python3 -c': 0 }), find: () => null,
+    fetchImpl: async (url) => { urls.push(url); return { status: 200 }; } };
+  for (const verify of [false, true]) {
+    const status = await setupStatus({ ...options, verify });
+    assert.equal(status.phoneReady, true);
+    assert.equal(status.firstCallReady, false);
+    const checks = Object.fromEntries(status.checks.map((c) => [c.id, c]));
+    assert.match(checks.phone_account.detail, /saved configuration/i);
+    assert.match(checks.phone_account.detail, /not.*verif/i);
+    assert.match(checks.caller_id.detail, /router.assigned/i);
+    assert.match(checks.phone_audio.detail, /local.*gateway/i);
+    assert.match(checks.owner_phone.detail, /not required/i);
+    const text = JSON.stringify(status);
+    assert.doesNotMatch(text, /fixture-password|fixture-token|Twilio|SignalWire|cloudflared|tunnel|sip-trunk/);
+    assert.ok(!status.next.some((c) => c.id === 'owner_phone'));
+  }
+  assert.deepEqual(urls, ['https://api.openai.com/v1/models/gpt-live-1.1']);
+  // Manual .env setup is supported as well as environment overrides.
+  writeEnv(root, env);
+  assert.equal((await setupStatus({ ...options, env: {}, verify: false })).phoneReady, true);
+  for (const invalid of [
+    { SMITLINE_ASTERISK_ARI_PASSWORD: '' },
+    { SMITLINE_ASTERISK_ARI_URL: 'http://router.local/ari' },
+    { SMITLINE_ASTERISK_ENDPOINT: 'PJSIP/trunk' },
+    { SMITLINE_ASTERISK_ENDPOINT: ' asterisk ' },
+    { SMITLINE_ASTERISK_ARI_USERNAME: 'bad:user' },
+    { SMITLINE_ASTERISK_ARI_USERNAME: 'bad\n' },
+  ]) {
+    // Use a clean root so an empty override cannot recover the saved password.
+    const invalidStatus = await setupStatus({ ...options, root: await tempRoot(t), env: { ...env, ...invalid }, verify: false });
+    assert.equal(invalidStatus.phoneReady, false);
+    assert.ok(invalidStatus.next.some((c) => c.id === 'phone_account'));
+    assert.doesNotMatch(JSON.stringify(invalidStatus), /fixture-password|Twilio|SignalWire|tunnel/);
+  }
 });
 
 function fakeRunner(outcomes = {}) {
@@ -587,7 +671,7 @@ test('status verifies a SignalWire account on its Space and suggests its number'
   assert.equal(validateSetting('SIGNALWIRE_SPACE', 'https://Acme.signalwire.com/dashboard'), 'acme.signalwire.com');
   assert.equal(validateSetting('SIGNALWIRE_SPACE', 'acme'), 'acme.signalwire.com');
   assert.throws(() => validateSetting('SIGNALWIRE_API_TOKEN', 'PT-1'), /secret/);
-  assert.throws(() => validateSetting('SMITLINE_PHONE_PROVIDER', 'vonage'), /twilio or signalwire/);
+  assert.throws(() => validateSetting('SMITLINE_PHONE_PROVIDER', 'vonage'), /twilio, signalwire or asterisk/);
 });
 
 test('the setup page offers SignalWire first and folds Twilio away', () => {

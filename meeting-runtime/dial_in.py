@@ -71,6 +71,9 @@ def phone_problem(line, credentials):
     """Why this installation cannot dial in right now, as a CallRefused, or None. Dial-in always
     relays the call's audio through Smitline (the voice and the keys need the media stream)."""
     from call_hooks import MissingCredentials
+    if line is not None and not getattr(line, 'supports_dial_in', True):
+        return CallRefused('dial_in_unavailable', 'This phone backend does not support meeting '
+                           'phone dial-in.', status=503)
     if line is None:
         return CallRefused('dial_in_unavailable', 'Joining a meeting by phone needs phone calls set '
                            'up on this installation.', status=503)
